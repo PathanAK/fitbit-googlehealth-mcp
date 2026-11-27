@@ -24,8 +24,6 @@ export function createMockEnv(tokens: Record<string, string> = {}, overrides: Pa
   return {
     TOKENS: createMockKv(tokens) as unknown as KVNamespace,
     CACHE: createMockKv() as unknown as KVNamespace,
-    FITBIT_CLIENT_ID: 'test-client-id',
-    FITBIT_CLIENT_SECRET: 'test-client-secret',
     MCP_SHARED_SECRET: 'test-shared-secret',
     ALLOWED_CIDRS: '160.79.104.0/21',
     ...overrides,

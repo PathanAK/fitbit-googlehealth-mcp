@@ -1,6 +1,7 @@
 import type { Env } from '../../env';
-import { toLocalTimeString } from '../../lib/date';
+import { DEFAULT_TIME_ZONE, toLocalTimeString } from '../../lib/date';
 import { UnsupportedOperationError } from '../../lib/errors';
+import { softFail } from '../../lib/respond';
 import type {
   ActivityResourceT,
   BodyFatLog,
@@ -17,13 +18,6 @@ import type {
   HeartRateZone,
   HrvDay,
   IntradayDetailLevelT,
-  LogActivityInput,
-  LogBodyFatInput,
-  LogFoodInput,
-  LogMealInput,
-  LogSleepInput,
-  LogWaterInput,
-  LogWeightInput,
   Profile,
   RespiratoryRateDay,
   SkinTempDay,
@@ -40,8 +34,6 @@ import {
   fromCivilDate,
   GOOGLE_TO_MEAL_TYPE_ID,
   kebabToCamel,
-  MEAL_TYPE_TO_GOOGLE,
-  NUTRIENT,
   nameToNumericId,
   num,
   pointDate,
@@ -86,7 +78,7 @@ export class GoogleHealthProvider implements HealthProvider {
 
   constructor(env: Env) {
     this.client = new GoogleHealthClient(env);
-    this.timeZone = env.TIMEZONE?.trim() || 'UTC';
+    this.timeZone = env.TIMEZONE?.trim() || DEFAULT_TIME_ZONE;
   }
 
   // ---------------------------------------------------------------- helpers
@@ -240,13 +232,13 @@ export class GoogleHealthProvider implements HealthProvider {
     // metric. They are independent, so fire them together and let a single
     // unavailable metric come back undefined rather than failing the summary.
     const [steps, calories, distance, floors, activity, azm, rhr] = await Promise.all([
-      this.client.dailyRollUp('steps', date, date).catch(() => []),
-      this.client.dailyRollUp('total-calories', date, date).catch(() => []),
-      this.client.dailyRollUp('distance', date, date).catch(() => []),
-      this.client.dailyRollUp('floors', date, date).catch(() => []),
-      this.activityLevelMinutesByDay(date, date).catch(() => new Map()),
-      this.client.dailyRollUp('active-zone-minutes', date, date).catch(() => []),
-      this.listPayloads('daily-resting-heart-rate', 'daily', date, date).catch(() => []),
+      this.client.dailyRollUp('steps', date, date).catch(softFail([])),
+      this.client.dailyRollUp('total-calories', date, date).catch(softFail([])),
+      this.client.dailyRollUp('distance', date, date).catch(softFail([])),
+      this.client.dailyRollUp('floors', date, date).catch(softFail([])),
+      this.activityLevelMinutesByDay(date, date).catch(softFail(new Map())),
+      this.client.dailyRollUp('active-zone-minutes', date, date).catch(softFail([])),
+      this.listPayloads('daily-resting-heart-rate', 'daily', date, date).catch(softFail([])),
     ]);
 
     const levels = activity.get(date) ?? {};
@@ -370,8 +362,8 @@ export class GoogleHealthProvider implements HealthProvider {
       }));
 
     const [rhr, azm] = await Promise.all([
-      this.listPayloads('daily-resting-heart-rate', 'daily', date, date).catch(() => []),
-      this.client.dailyRollUp('active-zone-minutes', date, date).catch(() => []),
+      this.listPayloads('daily-resting-heart-rate', 'daily', date, date).catch(softFail([])),
+      this.client.dailyRollUp('active-zone-minutes', date, date).catch(softFail([])),
     ]);
 
     return {
@@ -467,7 +459,7 @@ export class GoogleHealthProvider implements HealthProvider {
   async getFoodLog(date: string): Promise<FoodLog> {
     const [foodRows, waterRows] = await Promise.all([
       this.list('nutrition-log', 'interval', date, date),
-      this.list('hydration-log', 'interval', date, date).catch(() => []),
+      this.list('hydration-log', 'interval', date, date).catch(softFail([])),
     ]);
 
     const foods: FoodLogEntry[] = foodRows.map((row) => {
@@ -579,243 +571,6 @@ export class GoogleHealthProvider implements HealthProvider {
       value: { vo2Max: num(latest?.vo2Max) },
     };
   }
-
-  // ----------------------------------------------------------------- write
-
-  async logFood(input: LogFoodInput): Promise<FoodLogEntry> {
-    const v = input.nutritionalValues ?? {};
-    const nutrients: Array<Record<string, unknown>> = [];
-    for (const [key, enumName] of Object.entries(NUTRIENT)) {
-      const grams = v[key as keyof typeof v];
-      if (grams !== undefined) nutrients.push({ nutrient: enumName, quantity: { grams } });
-    }
-
-    const text = await this.client.requestText({
-      path: '/users/me/dataTypes/nutrition-log/dataPoints',
-      method: 'POST',
-      json: {
-        nutritionLog: {
-          foodDisplayName: input.foodName,
-          mealType: googleMealType(input.mealType),
-          energy: { kcal: input.calories },
-          interval: mealInterval(input.date, input.mealType),
-          ...(v.fat !== undefined ? { totalFat: { grams: v.fat } } : {}),
-          ...(v.carbs !== undefined ? { totalCarbohydrate: { grams: v.carbs } } : {}),
-          ...(nutrients.length ? { nutrients } : {}),
-        },
-      },
-    });
-
-    const created = JSON.parse(text) as Row;
-    return {
-      logId: nameToNumericId(created.name),
-      loggedFood: {
-        name: input.foodName,
-        mealTypeId: GOOGLE_TO_MEAL_TYPE_ID[googleMealType(input.mealType)] ?? 7,
-        calories: input.calories,
-        amount: input.amount ?? 1,
-      },
-      nutritionalValues: readNutrients(GoogleHealthProvider.unwrap(created, 'nutritionLog')),
-      logDate: input.date,
-    };
-  }
-
-  async logMeal(input: LogMealInput): Promise<FoodLogEntry[]> {
-    const out: FoodLogEntry[] = [];
-    // Sequential on purpose: a partial failure stays attributable to one item
-    // rather than collapsing the whole meal into a single opaque error.
-    for (const item of input.items) {
-      out.push(
-        await this.logFood({
-          date: input.date,
-          mealType: input.mealType,
-          foodName: item.name,
-          calories: item.calories,
-          nutritionalValues: { protein: item.protein, carbs: item.carbs, fat: item.fat },
-        }),
-      );
-    }
-    return out;
-  }
-
-  async logWater(input: LogWaterInput): Promise<WaterLogEntry> {
-    const text = await this.client.requestText({
-      path: '/users/me/dataTypes/hydration-log/dataPoints',
-      method: 'POST',
-      json: {
-        hydrationLog: {
-          amountConsumed: { milliliters: input.amountMl },
-          interval: instantInterval(input.date),
-        },
-      },
-    });
-    return { logId: nameToNumericId((JSON.parse(text) as Row).name), amount: input.amountMl };
-  }
-
-  async logWeight(input: LogWeightInput): Promise<WeightLog> {
-    const text = await this.client.requestText({
-      path: '/users/me/dataTypes/weight/dataPoints',
-      method: 'POST',
-      json: {
-        weight: {
-          weightGrams: Math.round(input.weightKg * 1000),
-          sampleTime: sampleTime(input.date, input.time),
-        },
-      },
-    });
-    return {
-      logId: nameToNumericId((JSON.parse(text) as Row).name),
-      date: input.date,
-      time: input.time,
-      weight: input.weightKg,
-    };
-  }
-
-  async logBodyFat(input: LogBodyFatInput): Promise<BodyFatLog> {
-    const text = await this.client.requestText({
-      path: '/users/me/dataTypes/body-fat/dataPoints',
-      method: 'POST',
-      json: {
-        bodyFat: {
-          percentage: input.fatPercent,
-          sampleTime: sampleTime(input.date, input.time),
-        },
-      },
-    });
-    return {
-      logId: nameToNumericId((JSON.parse(text) as Row).name),
-      date: input.date,
-      time: input.time,
-      fat: input.fatPercent,
-    };
-  }
-
-  async logActivity(input: LogActivityInput): Promise<ExerciseLog> {
-    const startIso = `${input.date}T${input.startTime}Z`;
-    const endIso = isoSecond(Date.parse(startIso) + input.durationMs);
-
-    const text = await this.client.requestText({
-      path: '/users/me/dataTypes/exercise/dataPoints',
-      method: 'POST',
-      json: {
-        exercise: {
-          displayName: input.activityName ?? 'Workout',
-          exerciseType: 'EXERCISE_TYPE_UNSPECIFIED',
-          activeDuration: `${Math.round(input.durationMs / 1000)}s`,
-          interval: { startTime: startIso, endTime: endIso },
-          ...(input.manualCalories !== undefined || input.distanceKm !== undefined
-            ? {
-                metricsSummary: {
-                  ...(input.manualCalories !== undefined
-                    ? { caloriesKcal: input.manualCalories }
-                    : {}),
-                  ...(input.distanceKm !== undefined
-                    ? { distanceMillimeters: Math.round(input.distanceKm * 1_000_000) }
-                    : {}),
-                },
-              }
-            : {}),
-        },
-      },
-    });
-
-    return {
-      logId: nameToNumericId((JSON.parse(text) as Row).name),
-      activityName: input.activityName,
-      startTime: startIso,
-      duration: input.durationMs,
-      calories: input.manualCalories,
-      distance: input.distanceKm,
-      distanceUnit: 'km',
-    };
-  }
-
-  async logSleep(input: LogSleepInput): Promise<SleepLog> {
-    const startIso = `${input.date}T${input.startTime}:00Z`;
-    const endIso = isoSecond(Date.parse(startIso) + input.durationMs);
-    const minutes = Math.round(input.durationMs / 60000);
-
-    const text = await this.client.requestText({
-      path: '/users/me/dataTypes/sleep/dataPoints',
-      method: 'POST',
-      json: {
-        sleep: {
-          type: 'CLASSIC',
-          interval: { startTime: startIso, endTime: endIso },
-          // int64 fields go over the wire as strings.
-          summary: { minutesAsleep: String(minutes), minutesInSleepPeriod: String(minutes) },
-        },
-      },
-    });
-
-    return {
-      logId: nameToNumericId((JSON.parse(text) as Row).name),
-      dateOfSleep: input.date,
-      startTime: startIso,
-      endTime: endIso,
-      duration: input.durationMs,
-      minutesAsleep: minutes,
-    };
-  }
-
-  // ---------------------------------------------------------------- delete
-
-  async deleteFoodLog(logId: number): Promise<void> {
-    await this.deleteByNumericId('nutrition-log', 'interval', logId);
-  }
-
-  async deleteWaterLog(logId: number): Promise<void> {
-    await this.deleteByNumericId('hydration-log', 'interval', logId);
-  }
-
-  async deleteWeightLog(logId: number): Promise<void> {
-    await this.deleteByNumericId('weight', 'sample', logId);
-  }
-
-  async deleteBodyFatLog(logId: number): Promise<void> {
-    await this.deleteByNumericId('body-fat', 'sample', logId);
-  }
-
-  async deleteActivityLog(logId: number): Promise<void> {
-    await this.deleteByNumericId('exercise', 'interval', logId);
-  }
-
-  async deleteSleepLog(logId: number): Promise<void> {
-    await this.deleteByNumericId('sleep', 'interval', logId);
-  }
-
-  /**
-   * Resolve one of this server's synthetic numeric ids back to a Google
-   * resource name, then delete it.
-   *
-   * Google identifies a data point by an opaque resource path, but the tool
-   * schemas inherited from the Fitbit era hand the model a number. That number
-   * is a stable hash of the resource name, so the owning point is found by
-   * scanning a recent window and re-hashing. 35 days covers anything this
-   * server wrote; older entries have to be removed in the Google Health app.
-   */
-  private async deleteByNumericId(
-    dataType: string,
-    timeField: TimeField,
-    logId: number,
-  ): Promise<void> {
-    const end = new Date().toISOString().slice(0, 10);
-    const rows = await this.list(dataType, timeField, addDays(end, -35), end);
-
-    const match = rows.find((r) => nameToNumericId(r.name) === logId);
-    if (!match?.name) {
-      throw new UnsupportedOperationError(
-        `No ${dataType} entry with id ${logId} was found in the last 35 days.`,
-        'Re-read the log to get a current id, or delete the entry in the Google Health app.',
-      );
-    }
-
-    await this.client.requestText({
-      path: `/users/me/dataTypes/${dataType}/dataPoints:batchDelete`,
-      method: 'POST',
-      json: { names: [match.name] },
-    });
-  }
 }
 
 // -------------------------------------------------------------- local utils
@@ -904,47 +659,4 @@ function readNutrients(n: Row): Record<string, number | undefined> {
     }
   }
   return out;
-}
-
-/** Meal slot → API enum, falling back to ANYTIME for anything unmapped. */
-function googleMealType(mealType: string): string {
-  return MEAL_TYPE_TO_GOOGLE[mealType] ?? 'ANYTIME';
-}
-
-/** Nominal clock hour for each meal slot, so entries land in a sensible order. */
-const MEAL_HOUR: Record<string, number> = {
-  Breakfast: 8,
-  MorningSnack: 10,
-  Lunch: 12,
-  AfternoonSnack: 15,
-  Dinner: 19,
-  Anytime: 12,
-};
-
-/**
- * A nutrition log needs an interval — the API has no date-only form — so each
- * meal slot is anchored at a nominal hour and given a 30-minute window.
- */
-function mealInterval(date: string, mealType: string): Record<string, unknown> {
-  const hh = String(MEAL_HOUR[mealType] ?? 12).padStart(2, '0');
-  return { startTime: `${date}T${hh}:00:00Z`, endTime: `${date}T${hh}:30:00Z` };
-}
-
-/** A zero-width interval for point-in-time logs such as hydration. */
-function instantInterval(date: string): Record<string, unknown> {
-  const now = new Date();
-  const hh = String(now.getUTCHours()).padStart(2, '0');
-  const mm = String(now.getUTCMinutes()).padStart(2, '0');
-  const at = `${date}T${hh}:${mm}:00Z`;
-  return { startTime: at, endTime: at };
-}
-
-/** `ObservationSampleTime` for a date plus optional `HH:mm:ss`. */
-function sampleTime(date: string, time?: string): Record<string, unknown> {
-  return { physicalTime: `${date}T${time ?? '12:00:00'}Z` };
-}
-
-/** Epoch millis → RFC-3339 with whole seconds (the API rejects fractions). */
-function isoSecond(ms: number): string {
-  return new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
 }

@@ -56,10 +56,19 @@ describe('dayRangeFilter', () => {
   });
 
   it('requires an explicit Z on physical sample times', () => {
-    const f = dayRangeFilter('weight', 'sample', '2026-09-01', '2026-09-01');
+    const f = dayRangeFilter('weight', 'sample', '2026-09-01', '2026-09-01', 'UTC');
     expect(f).toBe(
       'weight.sample_time.physical_time >= "2026-09-01T00:00:00Z" AND ' +
         'weight.sample_time.physical_time < "2026-09-02T00:00:00Z"',
+    );
+  });
+
+  it('bounds physical sample times at Los Angeles midnight by default', () => {
+    // PDT is UTC-7 on 2026-09-01, so the local day starts at 07:00Z.
+    const f = dayRangeFilter('weight', 'sample', '2026-09-01', '2026-09-01');
+    expect(f).toBe(
+      'weight.sample_time.physical_time >= "2026-09-01T07:00:00Z" AND ' +
+        'weight.sample_time.physical_time < "2026-09-02T07:00:00Z"',
     );
   });
 

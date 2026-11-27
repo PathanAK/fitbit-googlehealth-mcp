@@ -7,17 +7,20 @@
  *   pnpm run setup:google
  *
  * Starts a localhost callback server, walks the Authorization Code + PKCE flow
- * in the system browser, exchanges the code for tokens, and prints the exact
- * `wrangler` commands that move them into Workers KV / Secrets.
+ * in the system browser, exchanges the code for tokens, and writes the
+ * tokens straight into Workers KV (they are never printed).
  *
  * The Worker never runs this path. Google blocks OAuth inside embedded
  * WebViews (`disallowed_useragent`), which is exactly what Claude mobile would
  * use, so consent is collected once here in a real browser instead.
  */
 
-import { exec } from 'node:child_process';
+import { exec, execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { z } from 'zod';
 import { envPath, loadEnv } from './load-env';
 
@@ -30,21 +33,16 @@ const CALLBACK_PORT = 8788;
 const CALLBACK_PATH = '/google/callback';
 
 /**
- * Read + write across every category this server touches.
- *
- * Google splits read and write into separate scopes; a `.writeonly` scope does
- * NOT imply read. `settings.readonly` is what backs `list_devices` and the
- * unit/timezone fields of `get_profile`.
+ * Read-only scopes for every category this server reads. No `.writeonly` scope
+ * is ever requested: this fork cannot write, log or delete anything.
+ * Names checked against https://developers.google.com/health/scopes (2026-11-24).
+ * `settings.readonly` backs `list_devices` and the unit/timezone fields of `get_profile`.
  */
 const SCOPES = [
   'https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly',
-  'https://www.googleapis.com/auth/googlehealth.activity_and_fitness.writeonly',
   'https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly',
-  'https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.writeonly',
   'https://www.googleapis.com/auth/googlehealth.sleep.readonly',
-  'https://www.googleapis.com/auth/googlehealth.sleep.writeonly',
   'https://www.googleapis.com/auth/googlehealth.nutrition.readonly',
-  'https://www.googleapis.com/auth/googlehealth.nutrition.writeonly',
   'https://www.googleapis.com/auth/googlehealth.profile.readonly',
   'https://www.googleapis.com/auth/googlehealth.settings.readonly',
 ];
@@ -271,38 +269,49 @@ async function main(): Promise<void> {
     }
   }
   console.log('');
-  console.log('Next: push these to Cloudflare Workers.');
-  console.log('──────────────────────────────────────');
+  console.log('Writing tokens straight into the TOKENS KV namespace (never printed)…');
+  try {
+    putKv('google_refresh_token', tokens.refresh_token);
+    putKv('google_access_token', tokens.access_token);
+    putKv('google_expires_at', String(expiresAt));
+    console.log('✓ Tokens stored in KV. The Worker will refresh the access token on its own.');
+  } catch (err) {
+    // Fall back to a git-ignored local file (mode 600) instead of the terminal.
+    writeFileSync(
+      FALLBACK_TOKEN_FILE,
+      JSON.stringify({ refresh_token: tokens.refresh_token, expires_at: expiresAt }),
+      { mode: 0o600 },
+    );
+    console.error('✗ Could not write to KV:', err instanceof Error ? err.message : err);
+    console.error('  Check `wrangler login` and the TOKENS id in wrangler.toml, then run');
+    console.error('  `pnpm run setup:google` again. The refresh token was saved to');
+    console.error(`  ${FALLBACK_TOKEN_FILE} (git-ignored). Delete it once KV is populated.`);
+    process.exit(1);
+  }
   console.log('');
-  console.log('1) One-time KV namespaces (skip if they already exist):');
-  console.log('   pnpm wrangler kv namespace create TOKENS');
-  console.log('   pnpm wrangler kv namespace create CACHE');
-  console.log('   # paste the returned ids into wrangler.toml');
+  console.log('Next: pnpm run deploy');
   console.log('');
-  console.log('2) Secrets:');
-  console.log('   pnpm wrangler secret put GOOGLE_CLIENT_ID');
-  console.log(`     ↳ value: ${clientId}`);
-  console.log('   pnpm wrangler secret put GOOGLE_CLIENT_SECRET');
-  console.log('     ↳ value: <your OAuth client secret>');
-  console.log('   pnpm wrangler secret put MCP_SHARED_SECRET');
-  console.log('     ↳ value: openssl rand -hex 32');
-  console.log('');
-  console.log('3) Tokens into the TOKENS KV namespace (--remote is required):');
-  console.log(
-    `   pnpm wrangler kv key put --remote --binding=TOKENS google_refresh_token '${tokens.refresh_token}'`,
-  );
-  console.log(
-    `   pnpm wrangler kv key put --remote --binding=TOKENS google_access_token '${tokens.access_token}'`,
-  );
-  console.log(
-    `   pnpm wrangler kv key put --remote --binding=TOKENS google_expires_at '${expiresAt}'`,
-  );
-  console.log('');
-  console.log('4) Verify the token actually reads your data:');
-  console.log(`   GOOGLE_ACCESS_TOKEN='${tokens.access_token}' pnpm run probe:google`);
-  console.log('');
-  console.log('5) Deploy: pnpm deploy');
-  console.log('');
+}
+
+const FALLBACK_TOKEN_FILE = 'tokens.local.json';
+
+/**
+ * `wrangler kv key put --remote`, passing the value through a temp file with
+ * mode 600 so it never appears in terminal output or the process list.
+ */
+function putKv(key: string, value: string): void {
+  const dir = mkdtempSync(join(tmpdir(), 'ghmcp-'));
+  const file = join(dir, 'value');
+  try {
+    writeFileSync(file, value, { mode: 0o600 });
+    execFileSync(
+      'pnpm',
+      ['exec', 'wrangler', 'kv', 'key', 'put', '--remote', '--binding=TOKENS', key, '--path', file],
+      { stdio: ['ignore', 'ignore', 'inherit'] },
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 main().catch((err) => {

@@ -8,7 +8,8 @@
  */
 
 /** IANA zone used when no date is supplied. Overridden once per request. */
-let activeTimeZone = 'UTC';
+export const DEFAULT_TIME_ZONE = 'America/Los_Angeles';
+let activeTimeZone = DEFAULT_TIME_ZONE;
 
 /**
  * Set the zone used by `today()`. Called from `buildServer(env)`.
@@ -17,7 +18,7 @@ let activeTimeZone = 'UTC';
  * safe even though a Worker isolate can serve more than one request.
  */
 export function setTimeZone(tz: string | undefined): void {
-  activeTimeZone = tz && tz.trim() !== '' ? tz : 'UTC';
+  activeTimeZone = tz && tz.trim() !== '' ? tz : DEFAULT_TIME_ZONE;
 }
 
 export function getTimeZone(): string {

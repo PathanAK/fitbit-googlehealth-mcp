@@ -1,20 +1,13 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Env } from './env';
 import { setTimeZone } from './lib/date';
-import { FitbitProvider } from './providers/fitbit';
 import { GoogleHealthProvider } from './providers/google-health';
 import type { HealthProvider } from './providers/types';
 import { registerAllTools } from './tools';
 
-/**
- * Pick the backend for this request.
- *
- * Defaults to Google Health: the legacy Fitbit Web API is being decommissioned
- * in September 2026, so a deployment that says nothing should get the surviving
- * one. `HEALTH_PROVIDER=fitbit` opts back into the old path.
- */
+/** Google Health is the only backend; the legacy Fitbit Web API path was removed. */
 export function buildProvider(env: Env): HealthProvider {
-  return env.HEALTH_PROVIDER === 'fitbit' ? new FitbitProvider(env) : new GoogleHealthProvider(env);
+  return new GoogleHealthProvider(env);
 }
 
 export function buildServer(env: Env): McpServer {

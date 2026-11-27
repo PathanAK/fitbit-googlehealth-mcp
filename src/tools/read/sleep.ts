@@ -4,6 +4,7 @@ import type { Env } from '../../env';
 import { cacheKey, getCached } from '../../lib/cache';
 import { assertIsoDate, normalizeRange, today } from '../../lib/date';
 import { toolErrorResult } from '../../lib/errors';
+import { dataResult } from '../../lib/respond';
 import type { HealthProvider } from '../../providers/types';
 import { SleepLogSchema } from '../../providers/types';
 
@@ -19,7 +20,7 @@ export function registerSleepReadTools(
       description:
         'Sleep sessions for a date, including stage data (deep/light/rem/wake) when the device captured them. A night is attributed to the day it ENDS on. Defaults to today. Cached 1h.',
       inputSchema: {
-        date: z.string().describe('YYYY-MM-DD. Omit for today (JST).').optional(),
+        date: z.string().describe('YYYY-MM-DD. Omit for today (America/Los_Angeles).').optional(),
       },
       outputSchema: { sleep: z.array(SleepLogSchema) },
     },
@@ -30,10 +31,7 @@ export function registerSleepReadTools(
         const sleep = await getCached(env, cacheKey('get_sleep', { date: d }), () =>
           provider.getSleep(d),
         );
-        return {
-          structuredContent: { sleep },
-          content: [{ type: 'text', text: JSON.stringify(sleep, null, 2) }],
-        };
+        return dataResult({ sleep }, sleep, 'sleep', d);
       } catch (err) {
         return toolErrorResult(err);
       }
@@ -58,10 +56,7 @@ export function registerSleepReadTools(
         const sleep = await getCached(env, cacheKey('get_sleep_range', range), () =>
           provider.getSleepRange(range.start, range.end),
         );
-        return {
-          structuredContent: { sleep },
-          content: [{ type: 'text', text: JSON.stringify(sleep, null, 2) }],
-        };
+        return dataResult({ sleep }, sleep, 'sleep', `${range.start} to ${range.end}`);
       } catch (err) {
         return toolErrorResult(err);
       }

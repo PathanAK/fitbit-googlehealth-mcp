@@ -1,38 +1,3 @@
-// ---------- Legacy Fitbit Web API ----------
-
-export class FitbitAuthError extends Error {
-  readonly code = 'fitbit_auth_error' as const;
-  constructor(message: string) {
-    super(message);
-    this.name = 'FitbitAuthError';
-  }
-}
-
-export class FitbitApiError extends Error {
-  readonly code = 'fitbit_api_error' as const;
-  constructor(
-    public readonly status: number,
-    public readonly bodyText: string,
-    public readonly endpoint?: string,
-  ) {
-    super(`Fitbit API ${status} at ${endpoint ?? '<unknown>'}: ${bodyText.slice(0, 240)}`);
-    this.name = 'FitbitApiError';
-  }
-}
-
-export class FitbitRateLimitError extends Error {
-  readonly code = 'fitbit_rate_limit_error' as const;
-  constructor(
-    public readonly retryAfterSec: number,
-    public readonly endpoint?: string,
-  ) {
-    super(
-      `Fitbit rate limit exceeded at ${endpoint ?? '<unknown>'} (Retry-After: ${retryAfterSec}s)`,
-    );
-    this.name = 'FitbitRateLimitError';
-  }
-}
-
 // ---------- Google Health API ----------
 
 export class GoogleAuthError extends Error {
@@ -92,22 +57,21 @@ export type ToolTextResult = {
   isError?: boolean;
 };
 
+export const RELOGIN_NEEDED_TEXT =
+  'RE-LOGIN NEEDED: the connector can no longer read Google Health because its Google sign-in ' +
+  'expired or was revoked. No data was read. Fix: on the laptop, in the fitbit-googlehealth-mcp ' +
+  'folder, run `pnpm run setup:google` and approve access in the browser, then ask again. ' +
+  'If this happens about every 7 days, the OAuth consent screen is still in "Testing" — publish ' +
+  'it to "In production" at https://console.cloud.google.com/auth/audience.';
+
 export function toolErrorResult(err: unknown): ToolTextResult {
+  // Auth failures get one fixed message: no raw upstream text, no token detail.
+  if (err instanceof GoogleAuthError || (err instanceof GoogleApiError && err.status === 401)) {
+    return { content: [{ type: 'text', text: RELOGIN_NEEDED_TEXT }], isError: true };
+  }
   const message = err instanceof Error ? err.message : String(err);
   let hint = '';
-  if (err instanceof FitbitAuthError) {
-    hint =
-      '\n\nHint: tokens may be missing or the refresh token is revoked. ' +
-      'Re-run `pnpm run setup:fitbit` from a developer machine and repopulate the TOKENS KV namespace.';
-  } else if (err instanceof FitbitRateLimitError) {
-    hint = `\n\nHint: retry after ${err.retryAfterSec}s. Fitbit enforces 150 requests/hour/user.`;
-  } else if (err instanceof GoogleAuthError) {
-    hint =
-      '\n\nHint: the Google refresh token is missing, expired, or revoked. ' +
-      'Re-run `pnpm run setup:google` from a developer machine and repopulate the TOKENS KV namespace. ' +
-      'If this recurs roughly every 7 days, the OAuth consent screen is still in "Testing" — ' +
-      'publish it to "In production" at https://console.cloud.google.com/auth/audience.';
-  } else if (err instanceof GoogleRateLimitError) {
+  if (err instanceof GoogleRateLimitError) {
     hint = `\n\nHint: retry after ${err.retryAfterSec}s.`;
   } else if (err instanceof UnsupportedOperationError && err.suggestion) {
     hint = `\n\nHint: ${err.suggestion}`;

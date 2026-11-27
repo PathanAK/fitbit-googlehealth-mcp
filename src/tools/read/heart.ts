@@ -2,8 +2,9 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { Env } from '../../env';
 import { cacheKey, getCached } from '../../lib/cache';
-import { assertIsoDate, normalizeRange } from '../../lib/date';
+import { assertIsoDate, normalizeRange, today } from '../../lib/date';
 import { toolErrorResult } from '../../lib/errors';
+import { dataResult } from '../../lib/respond';
 import type { HealthProvider } from '../../providers/types';
 import {
   HeartRateDaySchema,
@@ -34,10 +35,7 @@ export function registerHeartReadTools(
         const days = await getCached(env, cacheKey('get_heart_rate_range', range), () =>
           provider.getHeartRateRange(range.start, range.end),
         );
-        return {
-          structuredContent: { days },
-          content: [{ type: 'text', text: JSON.stringify(days, null, 2) }],
-        };
+        return dataResult({ days }, days, 'heart rate', `${range.start} to ${range.end}`);
       } catch (err) {
         return toolErrorResult(err);
       }
@@ -51,7 +49,7 @@ export function registerHeartReadTools(
       description:
         'Time-series heart rate for a single day at the requested resolution. The upstream API stores raw samples at roughly 5-second spacing; the requested detailLevel is produced by averaging them into buckets, so 1sec cannot add detail the device did not record and 1min is the better default for all-day trends. If `points` is empty, fall back to `get_heart_rate_range` for resting heart rate.',
       inputSchema: {
-        date: z.string().describe('YYYY-MM-DD'),
+        date: z.string().describe('YYYY-MM-DD. Omit for today (America/Los_Angeles).').optional(),
         detailLevel: IntradayDetailLevel.describe(
           'Resolution. Use 1min for day-long views, 5min/15min for lighter payloads, 1sec during a workout.',
         ),
@@ -60,16 +58,14 @@ export function registerHeartReadTools(
     },
     async ({ date, detailLevel }) => {
       try {
-        assertIsoDate(date, 'date');
+        const d = date ?? today();
+        assertIsoDate(d, 'date');
         const data = await getCached(
           env,
-          cacheKey('get_heart_rate_intraday', { date, detailLevel }),
-          () => provider.getHeartRateIntraday(date, detailLevel),
+          cacheKey('get_heart_rate_intraday', { date: d, detailLevel }),
+          () => provider.getHeartRateIntraday(d, detailLevel),
         );
-        return {
-          structuredContent: data,
-          content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
-        };
+        return dataResult(data, data, 'intraday heart rate', d);
       } catch (err) {
         return toolErrorResult(err);
       }

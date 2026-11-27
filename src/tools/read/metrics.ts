@@ -4,6 +4,7 @@ import type { Env } from '../../env';
 import { cacheKey, getCached } from '../../lib/cache';
 import { assertIsoDate, normalizeRange, today } from '../../lib/date';
 import { toolErrorResult } from '../../lib/errors';
+import { dataResult } from '../../lib/respond';
 import type { HealthProvider } from '../../providers/types';
 import {
   CardioFitnessSchema,
@@ -35,10 +36,7 @@ export function registerMetricsReadTools(
         const days = await getCached(env, cacheKey('get_spo2', range), () =>
           provider.getSpO2(range.start, range.end),
         );
-        return {
-          structuredContent: { days },
-          content: [{ type: 'text', text: JSON.stringify(days, null, 2) }],
-        };
+        return dataResult({ days }, days, 'SpO2', `${range.start} to ${range.end}`);
       } catch (err) {
         return toolErrorResult(err);
       }
@@ -63,10 +61,7 @@ export function registerMetricsReadTools(
         const days = await getCached(env, cacheKey('get_respiratory_rate', range), () =>
           provider.getRespiratoryRate(range.start, range.end),
         );
-        return {
-          structuredContent: { days },
-          content: [{ type: 'text', text: JSON.stringify(days, null, 2) }],
-        };
+        return dataResult({ days }, days, 'respiratory rate', `${range.start} to ${range.end}`);
       } catch (err) {
         return toolErrorResult(err);
       }
@@ -91,10 +86,7 @@ export function registerMetricsReadTools(
         const days = await getCached(env, cacheKey('get_skin_temperature', range), () =>
           provider.getSkinTemperature(range.start, range.end),
         );
-        return {
-          structuredContent: { days },
-          content: [{ type: 'text', text: JSON.stringify(days, null, 2) }],
-        };
+        return dataResult({ days }, days, 'skin temperature', `${range.start} to ${range.end}`);
       } catch (err) {
         return toolErrorResult(err);
       }
@@ -119,10 +111,7 @@ export function registerMetricsReadTools(
         const days = await getCached(env, cacheKey('get_hrv', range), () =>
           provider.getHRV(range.start, range.end),
         );
-        return {
-          structuredContent: { days },
-          content: [{ type: 'text', text: JSON.stringify(days, null, 2) }],
-        };
+        return dataResult({ days }, days, 'HRV', `${range.start} to ${range.end}`);
       } catch (err) {
         return toolErrorResult(err);
       }
@@ -136,7 +125,7 @@ export function registerMetricsReadTools(
       description:
         'VO2 max (cardio fitness) estimate, returned as a number. VO2 max is not recalculated daily, so this returns the most recent reading within the previous 30 days. Defaults to today. Cached 1h.',
       inputSchema: {
-        date: z.string().describe('YYYY-MM-DD. Omit for today (JST).').optional(),
+        date: z.string().describe('YYYY-MM-DD. Omit for today (America/Los_Angeles).').optional(),
       },
       outputSchema: CardioFitnessSchema.shape,
     },
@@ -147,10 +136,7 @@ export function registerMetricsReadTools(
         const data = await getCached(env, cacheKey('get_cardio_fitness', { date: d }), () =>
           provider.getCardioFitness(d),
         );
-        return {
-          structuredContent: data,
-          content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
-        };
+        return dataResult(data, data, 'cardio fitness', d);
       } catch (err) {
         return toolErrorResult(err);
       }

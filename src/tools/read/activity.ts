@@ -4,6 +4,7 @@ import type { Env } from '../../env';
 import { cacheKey, getCached } from '../../lib/cache';
 import { assertIsoDate, normalizeRange, today } from '../../lib/date';
 import { toolErrorResult } from '../../lib/errors';
+import { dataResult } from '../../lib/respond';
 import type { HealthProvider } from '../../providers/types';
 import {
   ActivityResource,
@@ -24,7 +25,7 @@ export function registerActivityReadTools(
       description:
         'Steps, calories out, distance, floors, active-minute buckets and resting heart rate for a single day. Cached for 1 hour. NOTE: the current day is still being aggregated and its totals will keep changing until it closes — prefer a previous day for trend analysis. Individual metrics come from separate upstream rollups, so one may be absent while the rest are present.',
       inputSchema: {
-        date: z.string().describe('YYYY-MM-DD. Omit for today (JST).').optional(),
+        date: z.string().describe('YYYY-MM-DD. Omit for today (America/Los_Angeles).').optional(),
       },
       outputSchema: DailySummarySchema.shape,
     },
@@ -35,10 +36,7 @@ export function registerActivityReadTools(
         const data = await getCached(env, cacheKey('get_daily_summary', { date: d }), () =>
           provider.getDailySummary(d),
         );
-        return {
-          structuredContent: data,
-          content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
-        };
+        return dataResult(data, data, 'activity', d);
       } catch (err) {
         return toolErrorResult(err);
       }
@@ -68,10 +66,7 @@ export function registerActivityReadTools(
           cacheKey('get_activity_timeseries', { resource, ...range }),
           () => provider.getActivityTimeSeries(resource, range.start, range.end),
         );
-        return {
-          structuredContent: data,
-          content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
-        };
+        return dataResult(data, data, 'activity time series', `${range.start} to ${range.end}`);
       } catch (err) {
         return toolErrorResult(err);
       }
@@ -87,7 +82,9 @@ export function registerActivityReadTools(
       inputSchema: {
         beforeDate: z
           .string()
-          .describe('YYYY-MM-DD. Returns entries before this date. Defaults to today (JST).')
+          .describe(
+            'YYYY-MM-DD. Returns entries before this date. Defaults to today (America/Los_Angeles).',
+          )
           .optional(),
         limit: z
           .number()

@@ -71,7 +71,9 @@ export class GoogleHealthClient {
       const ms = Date.now() - t0;
 
       if (res.status === 401 && attempt === 1) {
-        console.log(`[google-health] ${method} ${req.path} → 401 after ${ms}ms, refreshing token`);
+        console.log(
+          `[google-health] ${method} ${logPath(req.path)} → 401 after ${ms}ms, refreshing token`,
+        );
         await invalidateAccessToken(this.env);
         continue;
       }
@@ -79,7 +81,7 @@ export class GoogleHealthClient {
       if ((res.status === 429 || res.status === 503) && attempt < MAX_ATTEMPTS) {
         const waitSec = parseRetryAfter(res.headers.get('Retry-After'));
         console.log(
-          `[google-health] ${method} ${req.path} → ${res.status}, sleeping ${waitSec}s before retry`,
+          `[google-health] ${method} ${logPath(req.path)} → ${res.status}, sleeping ${waitSec}s before retry`,
         );
         await sleep(waitSec * 1000);
         continue;
@@ -90,9 +92,8 @@ export class GoogleHealthClient {
         throw new GoogleRateLimitError(parseRetryAfter(res.headers.get('Retry-After')), req.path);
       }
       if (!res.ok) {
-        console.log(
-          `[google-health] ${method} ${req.path} → ${res.status} after ${ms}ms: ${text.slice(0, 300)}`,
-        );
+        // Status and path only: response bodies can echo user data.
+        console.log(`[google-health] ${method} ${logPath(req.path)} → ${res.status} after ${ms}ms`);
         throw new GoogleApiError(res.status, text, req.path);
       }
       return text;
@@ -240,4 +241,9 @@ const SMALL_PAGE_CAP_TYPES = new Set(['sleep', 'exercise']);
 
 export function maxPageSize(dataType: string): number {
   return SMALL_PAGE_CAP_TYPES.has(dataType) ? 25 : 10000;
+}
+
+/** Path without its query string, so filters and page tokens stay out of logs. */
+function logPath(path: string): string {
+  return path.split('?')[0] ?? path;
 }

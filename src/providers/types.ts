@@ -330,70 +330,6 @@ export const CardioFitnessSchema = z.object({
 });
 export type CardioFitness = z.infer<typeof CardioFitnessSchema>;
 
-// ---------- Write inputs ----------
-export type LogFoodInput = {
-  date: string;
-  mealType: MealTypeT;
-  /** Free-text food name (Japanese OK). Written to Fitbit as a private entry. */
-  foodName: string;
-  /** kcal for the logged portion. */
-  calories: number;
-  /** Portion count. Default 1. */
-  amount?: number;
-  brand?: string;
-  nutritionalValues?: NutritionalValues;
-};
-
-export type MealItemInput = {
-  name: string;
-  estimatedGrams?: number;
-  calories: number;
-  protein?: number;
-  carbs?: number;
-  fat?: number;
-  confidence?: 'high' | 'medium' | 'low';
-};
-
-export type LogMealInput = {
-  date: string;
-  mealType: MealTypeT;
-  items: MealItemInput[];
-  notes?: string;
-};
-
-export type LogWaterInput = {
-  date: string;
-  amountMl: number;
-};
-
-export type LogWeightInput = {
-  date: string;
-  time?: string;
-  weightKg: number;
-};
-
-export type LogBodyFatInput = {
-  date: string;
-  time?: string;
-  fatPercent: number;
-};
-
-export type LogActivityInput = {
-  date: string;
-  startTime: string; // HH:mm:ss
-  activityId?: number;
-  activityName?: string;
-  manualCalories?: number;
-  durationMs: number;
-  distanceKm?: number;
-};
-
-export type LogSleepInput = {
-  date: string;
-  startTime: string; // HH:mm
-  durationMs: number;
-};
-
 // ---------- Provider interface ----------
 export interface HealthProvider {
   // --- Read ---
@@ -417,19 +353,4 @@ export interface HealthProvider {
   getSkinTemperature(start: string, end: string): Promise<SkinTempDay[]>;
   getHRV(start: string, end: string): Promise<HrvDay[]>;
   getCardioFitness(date: string): Promise<CardioFitness>;
-
-  // --- Write ---
-  logFood(input: LogFoodInput): Promise<FoodLogEntry>;
-  logMeal(input: LogMealInput): Promise<FoodLogEntry[]>;
-  logWater(input: LogWaterInput): Promise<WaterLogEntry>;
-  logWeight(input: LogWeightInput): Promise<WeightLog>;
-  logBodyFat(input: LogBodyFatInput): Promise<BodyFatLog>;
-  logActivity(input: LogActivityInput): Promise<ExerciseLog>;
-  logSleep(input: LogSleepInput): Promise<SleepLog>;
-  deleteFoodLog(logId: number): Promise<void>;
-  deleteWaterLog(logId: number): Promise<void>;
-  deleteWeightLog(logId: number): Promise<void>;
-  deleteBodyFatLog(logId: number): Promise<void>;
-  deleteActivityLog(logId: number): Promise<void>;
-  deleteSleepLog(logId: number): Promise<void>;
 }

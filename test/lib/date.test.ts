@@ -47,11 +47,11 @@ describe('toLocalDateString', () => {
 });
 
 describe('setTimeZone / today', () => {
-  it('defaults to UTC when given nothing', () => {
+  it('defaults to America/Los_Angeles when given nothing', () => {
     setTimeZone(undefined);
-    expect(getTimeZone()).toBe('UTC');
+    expect(getTimeZone()).toBe('America/Los_Angeles');
     setTimeZone('');
-    expect(getTimeZone()).toBe('UTC');
+    expect(getTimeZone()).toBe('America/Los_Angeles');
   });
 
   it('makes today() follow the configured zone', () => {
