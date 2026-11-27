@@ -14,7 +14,7 @@
   <a href="./">Home</a>
   <a href="privacy.html">Privacy Policy</a>
   <a href="terms.html">Terms of Service</a>
-  <a href="https://github.com/Novrax/fitbit-googlehealth-mcp">Source code</a>
+  <a href="https://github.com/PathanAK/fitbit-googlehealth-mcp">Source code</a>
 </nav>
 
 <h1>Privacy Policy</h1>
@@ -30,7 +30,7 @@
 <h2>1. Who this policy covers</h2>
 
 <p>The Google Health MCP Server ("the Software") is open-source software published at
-<a href="https://github.com/Novrax/fitbit-googlehealth-mcp">github.com/Novrax/fitbit-googlehealth-mcp</a>.</p>
+<a href="https://github.com/PathanAK/fitbit-googlehealth-mcp">github.com/PathanAK/fitbit-googlehealth-mcp</a>.</p>
 
 <p>The Software is not offered as a hosted service. Each user installs it on infrastructure they
 control and registers their own Google Cloud OAuth credentials. In data-protection terms, the
@@ -62,15 +62,12 @@ the Software may access:</p>
 </table>
 </div>
 
-<p>Where a scope is granted for writing, the Software can create, amend and delete entries of that
-type — but only entries created through your own instructions.</p>
+<p>Only read-only scopes are requested. The Software cannot create, amend or delete any entry.</p>
 
 <h2>3. How the data is used</h2>
 
 <p>Solely to fulfil the requests you make yourself. When you ask Claude a question about your
-health data, your instance retrieves the relevant records and returns them to your Claude client.
-When you ask it to record a meal, a weight or a workout, it writes that entry to your Google Health
-account.</p>
+health data, your instance retrieves the relevant records and returns them to your Claude client.</p>
 
 <p>The Software performs no processing beyond this: no profiling, no scoring, no inference beyond
 what you explicitly request, and no background collection. It makes requests only while you are
@@ -105,12 +102,7 @@ any analytics, advertising, tracking or data-broker service. The Software contai
   <tr>
     <td>Cached API responses</td>
     <td>Cloudflare Workers KV, in your account</td>
-    <td>Automatically expires after 1 hour</td>
-  </tr>
-  <tr>
-    <td>Meal presets you create</td>
-    <td>Cloudflare Workers KV, in your account</td>
-    <td>Until you delete them</td>
+    <td>Automatically expires after 1 hour or less</td>
   </tr>
 </table>
 </div>
@@ -170,7 +162,7 @@ revision history is visible in the public repository.</p>
 <h2>11. Contact</h2>
 
 <p>Questions about the Software can be raised as an issue at
-<a href="https://github.com/Novrax/fitbit-googlehealth-mcp/issues">github.com/Novrax/fitbit-googlehealth-mcp/issues</a>.</p>
+<a href="https://github.com/PathanAK/fitbit-googlehealth-mcp/issues">github.com/PathanAK/fitbit-googlehealth-mcp/issues</a>.</p>
 
 <p>If you are running your own deployment, you are the controller of the data it processes; queries
 about that data are a matter for you and the platforms you have chosen.</p>
