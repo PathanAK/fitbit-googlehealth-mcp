@@ -1,8 +1,66 @@
 # fitbit-googlehealth-mcp
 
-> A **Model Context Protocol (MCP) server** for your Google Health data (Fitbit's successor). Reads your health metrics and writes food, weight, activity and sleep logs. TypeScript, deployed to Cloudflare Workers, connected to Claude Desktop / mobile / claude.ai as a custom connector.
+> A **read-only Model Context Protocol (MCP) server** for your Google Health data (Fitbit's successor). Reads your health metrics; cannot write, log or delete anything. TypeScript, deployed to Cloudflare Workers, connected to claude.ai as a custom connector.
 
 Built for single-user personal use: fork it and run it on your own Google Cloud project and Cloudflare account.
+
+## This fork
+
+Read-only fork of [Novrax/fitbit-googlehealth-mcp](https://github.com/Novrax/fitbit-googlehealth-mcp),
+forked at upstream commit **`d0e2fba7af2eee8d0ff0d0f773880f391f5ad994`** (2026-09-10).
+Single user, one Fitbit Air, Google Health API only, hosted on the Cloudflare Workers free plan.
+
+What changed from upstream:
+
+- **Read-only.** The 7 write, 6 delete and 4 meal-preset tools are removed from the code (not hidden),
+  along with the legacy Fitbit Web API provider, which Google turned off on 2026-11-02.
+  Only the 16 read tools below exist; `test/server.test.ts` fails if anything else is registered.
+- **Read-only Google scopes only** (`googlehealth.*.readonly` for activity & fitness, health metrics,
+  sleep, nutrition, profile, settings). `setup:google` writes the tokens straight into KV and never prints them.
+- **`TIMEZONE = America/Los_Angeles`** by default; every `date` defaults to today in that zone.
+- **"NOT SYNCED YET"**: a day with no measurements returns that message instead of zeros. Empty
+  results are never cached; results covering today are cached for 5 minutes, older days for 1 hour.
+- **"RE-LOGIN NEEDED"**: any Google auth failure (`invalid_grant`, revoked access, 401) returns one
+  fixed message telling you to re-run `pnpm run setup:google`. Auth errors are never swallowed.
+- **Logs** carry method, path and status only — no response bodies, query strings, health values or tokens.
+
+### Re-login (when Claude says "RE-LOGIN NEEDED")
+
+```bash
+cd fitbit-googlehealth-mcp
+pnpm run setup:google     # approve in the browser; tokens go straight into KV
+```
+
+No redeploy is needed. If it happens about every 7 days, the OAuth app is still in *Testing*:
+publish it on Google Auth Platform → Audience, then run `setup:google` once more.
+
+### Rotate the shared secret
+
+Do this if the connector URL is ever exposed:
+
+```bash
+cd fitbit-googlehealth-mcp
+openssl rand -hex 32 > .mcp-secret.local
+tr -d '\n' < .mcp-secret.local | pnpm exec wrangler secret put MCP_SHARED_SECRET
+printf 'https://fitbit-googlehealth-mcp.<subdomain>.workers.dev/mcp/%s\n' "$(cat .mcp-secret.local)" > connector-url.local
+pbcopy < connector-url.local
+```
+
+Then in claude.ai → Settings → Connectors, edit the connector and paste the new URL. The old URL
+stops working immediately. Google tokens are unaffected. `.mcp-secret.local` and `connector-url.local`
+are git-ignored.
+
+### Setup notes from the first install
+
+- A personal Gmail could not be added as a **test user** ("Ineligible accounts not added").
+  Publishing the app to **In production** works instead; sign-in then shows an "unverified app"
+  warning — Advanced → Go to … (unsafe).
+- Publishing needs home page, privacy and terms links on an **authorized domain**. This fork serves
+  them from `docs/` via GitHub Pages at `https://pathanak.github.io/fitbit-googlehealth-mcp/`
+  (authorized domain `pathanak.github.io`).
+- A new Cloudflare account needs a **workers.dev subdomain**; run `pnpm exec wrangler deploy` in an
+  interactive terminal and it prompts for one.
+- pnpm 10+ blocks dependency build scripts; `pnpm-workspace.yaml` allows only `esbuild` and `workerd`.
 
 ---
 
@@ -12,8 +70,8 @@ The legacy **Fitbit Web API (`api.fitbit.com`) is being decommissioned in Septem
 
 | | |
 |---|---|
-| **Default backend** | Google Health API v4 (`HEALTH_PROVIDER=google`) |
-| **Legacy backend** | Fitbit Web API, still present behind `HEALTH_PROVIDER=fitbit`, on borrowed time |
+| **Backend** | Google Health API v4 (the only one in this fork) |
+| **Legacy backend** | Fitbit Web API — removed; Google turned it off on 2026-11-02 |
 | **Written against** | v4 discovery document, revision **20260909** |
 
 Verified against live Google Health data on 2026-09-10: all 17 read methods return real
@@ -26,10 +84,7 @@ specific data type.
 ## What it does
 
 - **Read** (16 tools) — activity and steps, heart rate (daily + intraday), sleep with stages, weight and body fat, food and water logs, SpO2, respiratory rate, skin temperature, HRV, VO2 max, paired devices.
-- **Write** (7 tools) — food, water, weight, body fat, activity and sleep logs.
-- **Delete** (6 tools) — remove individual entries.
-- **Meal presets** (4 tools) — reusable nutrition profiles stored in Workers KV.
-- **⭐ `log_meal_photo`** — attach a meal photo in Claude, Claude estimates the nutrition visually, and the items are written to your food log in one call.
+- **Nothing else.** No write, delete or preset tools exist in this fork.
 
 ---
 
@@ -41,7 +96,7 @@ specific data type.
 - A **Claude account** — custom connectors must be added from claude.ai on the web, then sync to mobile.
 - **Node.js 20+** and **pnpm 9+** locally.
 
-You do **not** need a Fitbit developer account. If you already made one, it is only useful for the legacy `HEALTH_PROVIDER=fitbit` path, which stops working this month.
+You do **not** need a Fitbit developer account.
 
 ---
 
@@ -61,9 +116,9 @@ pnpm install
 2. **Enable the Google Health API** — https://console.cloud.google.com/apis/api/health.googleapis.com
 3. **Configure the OAuth consent screen** — https://console.cloud.google.com/auth/audience
    - User type: **External**
-   - Add your own Google account under **Test users**
+   - Add your own Google account under **Test users** (if Google refuses it as ineligible, skip this and publish)
    - **Publish the app so its status is "In production".** This matters: while the app sits in *Testing*, Google expires refresh tokens after **7 days**, and the Worker will break every week. Publishing does *not* require Google's security review — that is only needed above 100 users.
-4. **Add the scopes** — https://console.cloud.google.com/auth/scopes — search "Google Health API" and add read and write for activity & fitness, health metrics & measurements, sleep and nutrition, plus profile and settings (read).
+4. **Add the scopes** — https://console.cloud.google.com/auth/scopes — search "googlehealth" and add only the six `.readonly` scopes: activity & fitness, health metrics & measurements, sleep, nutrition, profile, settings.
 5. **Create an OAuth client ID** — https://console.cloud.google.com/apis/credentials
    - Application type: **Desktop app**
    - Copy the **Client ID** and **Client secret**
@@ -89,7 +144,7 @@ No quotes, no trailing spaces. `.env` is gitignored. Then:
 pnpm run setup:google
 ```
 
-Your browser opens Google's consent screen. Approve it, and the script prints the exact `wrangler` commands for the next step.
+Your browser opens Google's consent screen. Approve it, and the script writes the tokens straight into the `TOKENS` KV namespace (create the namespaces and `wrangler.toml` in step 4 first, and run `pnpm exec wrangler login`). Tokens are never printed.
 
 <details>
 <summary>Prefer environment variables to a file?</summary>
@@ -120,7 +175,7 @@ Consent is collected here, in a real browser, on purpose: Google blocks OAuth in
 ```bash
 cp wrangler.toml.example wrangler.toml
 # then check TIMEZONE in wrangler.toml — it decides what "today" means for
-# every tool with an optional date. Ships as "Europe/London".
+# every tool with an optional date. Ships as "America/Los_Angeles".
 
 pnpm wrangler kv namespace create TOKENS
 pnpm wrangler kv namespace create CACHE
@@ -130,10 +185,7 @@ pnpm wrangler secret put GOOGLE_CLIENT_ID
 pnpm wrangler secret put GOOGLE_CLIENT_SECRET
 openssl rand -hex 32 | pnpm wrangler secret put MCP_SHARED_SECRET
 
-# tokens — copy the exact commands printed by setup:google (--remote matters)
-pnpm wrangler kv key put --remote --binding=TOKENS google_refresh_token '<paste>'
-pnpm wrangler kv key put --remote --binding=TOKENS google_access_token  '<paste>'
-pnpm wrangler kv key put --remote --binding=TOKENS google_expires_at    '<paste>'
+# tokens: `pnpm run setup:google` (step 3) writes them into KV for you
 ```
 
 ### 5. Deploy
@@ -174,14 +226,7 @@ namespace, put there by the `wrangler kv key put` commands in step 4.
 ## Verifying
 
 ```bash
-# easiest: paste the access token setup:google printed into .env as
-#   GOOGLE_ACCESS_TOKEN=ya29...
-pnpm run probe:google
-
-# or pass it inline (bash / Git Bash)
-GOOGLE_ACCESS_TOKEN=ya29... pnpm run probe:google
-
-# or against the token the deployed Worker is using
+# against the token the deployed Worker is using
 GOOGLE_ACCESS_TOKEN=$(pnpm wrangler kv key get --remote --binding=TOKENS google_access_token) \
   pnpm run probe:google
 ```
@@ -213,7 +258,7 @@ refresh `GOOGLE_ACCESS_TOKEN` in `.env` if it starts returning 401.
 | `get_activity_timeseries` | `resource, start, end` | steps / distance / calories / floors / active-minute levels |
 | `get_exercise_list` | `beforeDate?, limit?` | Workout sessions |
 | `get_heart_rate_range` | `start, end` | Daily resting heart rate |
-| `get_heart_rate_intraday` | `date, detailLevel` | Down-sampled from raw samples |
+| `get_heart_rate_intraday` | `date?, detailLevel` | Down-sampled from raw samples |
 | `get_sleep` | `date?` | Sessions with stage breakdown |
 | `get_sleep_range` | `start, end` | |
 | `get_body_log` | `start, end` | Weight and body fat |
@@ -224,19 +269,7 @@ refresh `GOOGLE_ACCESS_TOKEN` in `.env` if it starts returning 401.
 | `get_hrv` | `start, end` | |
 | `get_cardio_fitness` | `date?` | VO2 max |
 
-### Write (7)
-
-`log_food` · `log_meal_photo` · `log_water` · `log_weight` · `log_body_fat` · `log_activity` · `log_sleep`
-
-### Delete (6)
-
-`delete_food_log` · `delete_water_log` · `delete_weight_log` · `delete_body_fat_log` · `delete_activity_log` · `delete_sleep_log`
-
-### Meal presets (4)
-
-`save_meal_preset` · `list_meal_presets` · `log_preset` · `delete_meal_preset`
-
-33 tools total. Every optional `date` falls back to today.
+16 tools total, all read-only. Every optional `date` falls back to today in `TIMEZONE`.
 
 ---
 
@@ -254,15 +287,12 @@ Cloudflare Workers  /mcp/<SECRET>
   ├─ @hono/mcp  Streamable HTTP transport
   └─ McpServer
        ├─ HealthProvider interface
-       │   ├─ GoogleHealthProvider   ← default
-       │   │   ├─ Google OAuth refresh (Workers KV: TOKENS)
-       │   │   └─ GoogleHealthClient (pagination, 401/429 retry)
-       │   └─ FitbitProvider          ← legacy, sunsetting
-       └─ tools/read/*, tools/write/*
-            └─ getCached → Workers KV: CACHE  (TTL 1h)
+       │   └─ GoogleHealthProvider
+       │       ├─ Google OAuth refresh (Workers KV: TOKENS)
+       │       └─ GoogleHealthClient (pagination, 401/429 retry)
+       └─ tools/read/*   (16 read-only tools)
+            └─ getCached → Workers KV: CACHE  (5 min for today, 1h otherwise; empty results not cached)
 ```
-
-Images never reach the server: Claude analyses the photo and passes structured `items[]`.
 
 ---
 
@@ -304,7 +334,7 @@ Single-user design, two layers:
 
 `MCP_SHARED_SECRET` lives in Workers Secrets, never in code. Rotating it is `wrangler secret put` plus updating the URL in claude.ai; your Google tokens are unaffected.
 
-**Threat model:** if the secret leaks *and* the attacker can reach you from inside Anthropic's CIDR, they can read your health data and write false entries. They cannot take over the Google account — the refresh token stays in the Worker.
+**Threat model:** if the secret leaks *and* the attacker can reach you from inside Anthropic's CIDR, they can read your health data. They cannot write anything: no write tools or write scopes exist. They cannot take over the Google account — the refresh token stays in the Worker.
 
 ---
 
@@ -326,7 +356,6 @@ pnpm test
 - [`docs/research.md`](docs/research.md) — original design research (Japanese), including the Fitbit-era API findings
 - [`docs/journal.md`](docs/journal.md) — development log (Japanese)
 - [`scripts/probe-google-health.ts`](scripts/probe-google-health.ts) — ground-truth probe against the live API
-- [`scripts/diagnose-food-log.ts`](scripts/diagnose-food-log.ts) — legacy Fitbit food-log reproducer
 
 ## Hosted pages
 
@@ -334,11 +363,11 @@ GitHub Pages serves the three URLs Google's OAuth consent screen requires:
 
 | Field on the consent screen | URL |
 |---|---|
-| Application home page | `https://novrax.github.io/fitbit-googlehealth-mcp/` |
-| Privacy policy link | `https://novrax.github.io/fitbit-googlehealth-mcp/privacy.html` |
-| Terms of service link | `https://novrax.github.io/fitbit-googlehealth-mcp/terms.html` |
+| Application home page | `https://pathanak.github.io/fitbit-googlehealth-mcp/` |
+| Privacy policy link | `https://pathanak.github.io/fitbit-googlehealth-mcp/privacy.html` |
+| Terms of service link | `https://pathanak.github.io/fitbit-googlehealth-mcp/terms.html` |
 
-Add `github.io` under **Authorized domains** on the same screen. Sources are in
+Add `pathanak.github.io` under **Authorized domains** on the same screen. Sources are in
 [`docs/`](docs/).
 
 ## Credits
