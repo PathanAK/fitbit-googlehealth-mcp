@@ -34,6 +34,7 @@ import {
   fromCivilDate,
   GOOGLE_TO_MEAL_TYPE_ID,
   kebabToCamel,
+  localDateOfInstant,
   nameToNumericId,
   num,
   pointDate,
@@ -404,7 +405,12 @@ export class GoogleHealthProvider implements HealthProvider {
 
       return {
         logId: nameToNumericId(s.__name),
-        dateOfSleep: fromCivilDate((interval.civilEndTime as Row | undefined)?.date) ?? end,
+        // Google sends endTime + endUtcOffset, not a civil end date; the night
+        // belongs to the local day it ended on (Fitbit's dateOfSleep convention).
+        dateOfSleep:
+          fromCivilDate((interval.civilEndTime as Row | undefined)?.date) ??
+          localDateOfInstant(interval.endTime, interval.endUtcOffset, this.timeZone) ??
+          end,
         startTime,
         endTime,
         duration: spanMs,

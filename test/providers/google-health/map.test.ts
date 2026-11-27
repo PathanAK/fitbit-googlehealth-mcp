@@ -4,6 +4,7 @@ import {
   fromCivilDate,
   fromCivilDateTime,
   GOOGLE_TO_MEAL_TYPE_ID,
+  localDateOfInstant,
   MEAL_TYPE_TO_GOOGLE,
   NUTRIENT,
   nameToNumericId,
@@ -192,5 +193,39 @@ describe('sleep stage mapping', () => {
     for (const stage of ['AWAKE', 'LIGHT', 'DEEP', 'REM', 'ASLEEP', 'RESTLESS']) {
       expect(SLEEP_STAGE_TO_LEVEL[stage]).toBeDefined();
     }
+  });
+});
+
+describe('localDateOfInstant (sleep dateOfSleep)', () => {
+  const LA = 'America/Los_Angeles';
+
+  it("uses the record's own UTC offset, as Google sends it for sleep", () => {
+    // Real shape: 2026-11-25 08:51Z–16:28Z with endUtcOffset "-28800s" ends 08:28 PST on the 25th.
+    expect(localDateOfInstant('2026-11-25T16:28:00Z', '-28800s', LA)).toBe('2026-11-25');
+    expect(localDateOfInstant('2026-11-26T17:43:00Z', '-28800s', LA)).toBe('2026-11-26');
+  });
+
+  it('gives each night of a range its own date, not the range end', () => {
+    const ends = ['2026-11-23T17:34:00Z', '2026-11-24T17:11:00Z', '2026-11-25T16:28:00Z'];
+    expect(ends.map((e) => localDateOfInstant(e, '-28800s', LA))).toEqual([
+      '2026-11-23',
+      '2026-11-24',
+      '2026-11-25',
+    ]);
+  });
+
+  it('rolls back a day when the UTC date is ahead of local time', () => {
+    // 03:00Z on the 27th is 19:00 PST on the 26th.
+    expect(localDateOfInstant('2026-11-27T03:00:00Z', '-28800s', LA)).toBe('2026-11-26');
+  });
+
+  it('falls back to the configured zone without an offset', () => {
+    expect(localDateOfInstant('2026-11-27T03:00:00Z', undefined, LA)).toBe('2026-11-26');
+    expect(localDateOfInstant('2026-11-27T03:00:00Z', 'garbage', LA)).toBe('2026-11-26');
+  });
+
+  it('returns undefined for a missing or invalid time', () => {
+    expect(localDateOfInstant(undefined, '-28800s', LA)).toBeUndefined();
+    expect(localDateOfInstant('not a date', '-28800s', LA)).toBeUndefined();
   });
 });

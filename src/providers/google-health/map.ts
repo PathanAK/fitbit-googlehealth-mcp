@@ -1,3 +1,4 @@
+import { toLocalDateString } from '../../lib/date';
 /**
  * Value coercion helpers for Google Health payloads.
  *
@@ -30,6 +31,25 @@ export function fromCivilDate(d: unknown): string | undefined {
   const { year, month, day } = d as { year?: number; month?: number; day?: number };
   if (!year || !month || !day) return undefined;
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/**
+ * Local calendar date of a physical instant, using the UTC offset Google
+ * attaches to it (e.g. `"-28800s"`). Falls back to `timeZone` when the offset
+ * is missing or malformed. Sleep records carry `endTime` + `endUtcOffset`
+ * but no civil end date, so this is how a night gets its `dateOfSleep`.
+ */
+export function localDateOfInstant(
+  iso: unknown,
+  utcOffset: unknown,
+  timeZone: string,
+): string | undefined {
+  if (typeof iso !== 'string') return undefined;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return undefined;
+  const m = typeof utcOffset === 'string' ? /^(-?\d+(?:\.\d+)?)s$/.exec(utcOffset) : null;
+  if (m) return new Date(ms + Number(m[1]) * 1000).toISOString().slice(0, 10);
+  return toLocalDateString(ms, timeZone);
 }
 
 /** `{ date: {...}, time: {...} }` → ISO-ish local timestamp. */
